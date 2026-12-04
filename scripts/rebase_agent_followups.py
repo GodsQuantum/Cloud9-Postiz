@@ -48,6 +48,26 @@ elif stage==3:
  p=base/tools
  s=p.read_text()
  anchor="import { UploadWidgetStatusTool } from '@gitroom/nestjs-libraries/chat/tools/upload.widget.status.tool';"
+ # Current upstream implements native post analytics. Keep the existing
+ # channel alias, reuse the native post tool, and accept its previous postId
+ # parameter as a compatibility alias (without duplicate registration).
+ if "import { PostAnalyticsTool } from '@gitroom/nestjs-libraries/chat/tools/post.analytics.tool';" in s:
+  assert s.count("  PostAnalyticsTool,")==1
+  imports=[x.replace("ChannelAnalyticsTool, PostAnalyticsTool","ChannelAnalyticsTool") for x in imports]
+  members=[x for x in members if x.strip()!="PostAnalyticsTool,"]
+  native=base/"libraries/nestjs-libraries/src/chat/tools/post.analytics.tool.ts"
+  n=native.read_text()
+  n=replace_once(n,"id: z.string().describe('The \"id\" of the post'),","id: z.string().min(1).optional().describe('The \"id\" of the post'),\n        postId: z.string().min(1).optional().describe('Legacy alias for id'),",str(native))
+  n=replace_once(n,"      }),\n      outputSchema:","      }).refine((value) => !!(value.id || value.postId) && (!value.id || !value.postId || value.id === value.postId), { message: 'Provide one post id, or matching id and postId' }),\n      outputSchema:",str(native))
+  n=replace_once(n,"          inputData.id,\n          inputData.days || 7","          inputData.id || inputData.postId!,\n          inputData.days ?? (inputData.id ? 7 : 30)",str(native))
+  native.write_text(n)
+  local=base/"libraries/nestjs-libraries/src/chat/tools/analytics.tool.ts"
+  a=local.read_text()
+  a=replace_once(a,"import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';\n","",str(local))
+  marker="\n@Injectable()\nexport class PostAnalyticsTool implements AgentToolInterface {"
+  assert a.count(marker)==1
+  local.write_text(a.split(marker,1)[0].rstrip()+"\n")
+  print("POSTIZ_NATIVE_POST_ANALYTICS_COMPATIBILITY_ALIAS")
  s=replace_once(s,anchor,anchor+"\n"+"\n".join(imports),tools)
  anchor="  UploadWidgetStatusTool,"
  s=replace_once(s,anchor,anchor+"\n"+"\n".join(members),tools)
