@@ -88,6 +88,7 @@ if [[ ! -f libraries/nestjs-libraries/src/upload/s3.storage.ts ]];then
   # Apply the unchanged S3 source patch normally, rebasing only that
   # documentation/config hunk when its surrounding upstream text changed.
   git mailinfo "$tmp/initial.message" "$tmp/initial.diff" < "$tmp/mails/0001" >/dev/null
+  s3_quotes_applied=0
   if git apply --check "$tmp/initial.diff" >/dev/null 2>&1;then
     git am -3 "$tmp/mails/0001"
   elif git apply --check --exclude=.env.example "$tmp/initial.diff" >/dev/null 2>&1;then
@@ -97,11 +98,33 @@ if [[ ! -f libraries/nestjs-libraries/src/upload/s3.storage.ts ]];then
     git diff --cached --check
     git commit --no-gpg-sign -m "feat: S3 media backend rebased onto upstream environment template" -q
   else
-    git am -3 "$tmp/mails/0001"
+    # Native uploads changed; keep only the S3 behavior of the conflicting hunks.
+    exclusions=(
+      --exclude=.env.example
+      --exclude=apps/frontend/src/components/media/new.uploader.tsx
+      --exclude=libraries/nestjs-libraries/src/upload/upload.factory.ts
+      --exclude=libraries/react-shared-libraries/src/helpers/uppy.upload.ts
+    )
+    git apply --check "${exclusions[@]}" "$tmp/initial.diff"
+    git apply "${exclusions[@]}" "$tmp/initial.diff"
+    python3 "$PATCH_ROOT/../scripts/rebase_s3_env.py" "$PWD" "$tmp/initial.diff" --initial
+    git add -A
+    git diff --cached --check
+    git commit --no-gpg-sign -m "feat: preserve S3 ingress across native upload changes" -q
+    # The initial rebase uses correct TypeScript import quoting already.
+    # Mail 0002 fixes just those imports and the media controller quotes.
+    git mailinfo "$tmp/quotes.message" "$tmp/quotes.diff" < "$tmp/mails/0002" >/dev/null
+    git apply --check --exclude=libraries/nestjs-libraries/src/upload/upload.factory.ts "$tmp/quotes.diff"
+    git apply --exclude=libraries/nestjs-libraries/src/upload/upload.factory.ts "$tmp/quotes.diff"
+    git add -A
+    git diff --cached --check
+    git commit --no-gpg-sign -m "fix: preserve media controller storage selector quoting" -q
+    s3_quotes_applied=1
   fi
-  for n in 0002 0003;do
-    git am -3 "$tmp/mails/$n"
-  done
+  if [[ "${s3_quotes_applied:-0}" == 0 ]];then
+    git am -3 "$tmp/mails/0002"
+  fi
+  git am -3 "$tmp/mails/0003"
   git mailinfo "$tmp/final.message" "$tmp/final.diff" < "$tmp/mails/0004" >/dev/null
   git apply --check \
     --include=.env.example \

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebase only the public S3 example settings from a historical Git mail."""
+"""Rebase the public S3 configuration and exact ingress behavior."""
 from pathlib import Path
 import sys
 
@@ -24,7 +24,48 @@ def rebase(root: Path, patch: Path) -> None:
     env.write_text(text.replace(marker, "\n".join(added) + "\n" + marker))
 
 
+def replace_once(path: Path, old: str, new: str) -> None:
+    text = path.read_text()
+    if text.count(old) != 1 or new in text:
+        raise ValueError(f"Unexpected S3 rebase context: {path}")
+    path.write_text(text.replace(old, new, 1))
+
+
+def rebase_initial(root: Path, patch: Path) -> None:
+    rebase(root, patch)
+    replace_once(
+        root / "apps/frontend/src/components/media/new.uploader.tsx",
+        "useCloudflare: storageProvider === 'cloudflare' ? 'true' : 'false',",
+        "useCloudflare: (storageProvider === 'cloudflare' || storageProvider === 's3') ? 'true' : 'false',",
+    )
+    factory = root / "libraries/nestjs-libraries/src/upload/upload.factory.ts"
+    replace_once(factory, "export class UploadFactory {",
+                 "import { S3Storage } from './s3.storage';\n\nexport class UploadFactory {")
+    replace_once(
+        factory,
+        "      default:\n        throw new Error(`Invalid storage type ${storageProvider}`);",
+        """      case 's3':
+        return new S3Storage(
+          process.env.S3_ACCESS_KEY!,
+          process.env.S3_SECRET_KEY!,
+          process.env.S3_REGION!,
+          process.env.S3_BUCKET!,
+          process.env.S3_BUCKET_URL!,
+          process.env.S3_ENDPOINT
+        );
+      default:
+        throw new Error(`Invalid storage type ${storageProvider}`);""",
+    )
+    replace_once(
+        root / "libraries/react-shared-libraries/src/helpers/uppy.upload.ts",
+        "    case 'cloudflare':",
+        "    case 's3':\n    case 'cloudflare':",
+    )
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        raise SystemExit("usage: rebase_s3_env.py <upstream> <mail.diff>")
-    rebase(Path(sys.argv[1]), Path(sys.argv[2]))
+    if len(sys.argv) not in (3, 4):
+        raise SystemExit("usage: rebase_s3_env.py <upstream> <mail.diff> [--initial]")
+    if len(sys.argv) == 4 and sys.argv[3] != "--initial":
+        raise SystemExit("unknown rebase mode")
+    (rebase_initial if len(sys.argv) == 4 else rebase)(Path(sys.argv[1]), Path(sys.argv[2]))
