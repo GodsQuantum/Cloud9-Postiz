@@ -116,6 +116,79 @@ replacements = [
   }""",
     ),
 ]
+# Newer upstream already has a separate processing check, but allows a
+# premature thumbnail on timeout/failure and bypasses the check in finalizePost.
+# Keep the resumable upload and native durable scheduler; use one strict check
+# in finalizePost so legacy callers and resumed workflows share the same path.
+if "private async youtubeProcessingStatus(" in source:
+    import re
+    def replace_one(old, new):
+        global source
+        if source.count(old) != 1:
+            raise SystemExit("Unsupported native processing flow: " + old.splitlines()[0])
+        source = source.replace(old, new, 1)
+    pattern = r"  // The uploaded video exists, only its thumbnail is left:[^\n]*\n.*?  private async youtubeProcessingStatus\(.*?\n  }\n"
+    source, count = re.subn(pattern, "", source, count=1, flags=re.S)
+    if count != 1:
+        raise SystemExit("Native processing helper changed")
+    replace_one(
+        "  // processing. Past this wait the thumbnail is set anyway, like before, so a\n"
+        "  // slow (long) video never holds its post back for more.",
+        "  // processing. At the deadline report the already uploaded identifier,"
+        "\n  // never create a second video or report a premature thumbnail.",
+    )
+    replace_one(
+        "    // the upload is done, only the thumbnail is waiting for processing\n"
+        "    if (pendingData.videoId) {\n"
+        "      return this.youtubeProcessingStatus(accessToken, pendingData);\n"
+        "    }\n\n"
+        "    let probe: { videoId: string } | { uploadedBytes: number };",
+        replacements[0][1].split("  ): Promise<PendingCheckResponse> {\n", 1)[1],
+    )
+    replace_one(
+        "        return this.youtubeProcessingStatus(accessToken, {\n"
+        "          ...pendingData,\n"
+        "          videoId: probe.videoId,\n"
+        "        });",
+        "        return { status: 'ready', pendingData: { ...pendingData, videoId: probe.videoId } };",
+    )
+    replace_one(
+        "      // the video was just created and is still processing: the status check\n"
+        "      // waits for it before the thumbnail is set\n"
+        "      if (pendingData.thumbnail) {\n"
+        "        return {\n"
+        "          status: 'pending',\n"
+        "          pendingData: { ...pendingData, videoId },\n"
+        "        };\n"
+        "      }\n",
+        "",
+    )
+    guard = replacements[1][1]
+    guard = guard.replace(
+        "        const { data } = await",
+        "        const processingSince = pendingData.processingSince ?? Date.now();\n"
+        "        if (Date.now() - processingSince >= YoutubeProvider.YOUTUBE_PROCESSING_WAIT_MS) {\n"
+        "          throw new BadBody(this.identifier, '{}', '{}', 'The video was uploaded, but processing exceeded the thumbnail deadline');\n"
+        "        }\n"
+        "        const { data } = await",
+        1,
+    ).replace("pendingData: { ...pendingData, videoId },", "pendingData: { ...pendingData, videoId, processingSince },", 1)
+    replace_one(replacements[1][0], guard)
+    replace_one(
+        "      // is safe (no video exists until the upload completes and the abandoned\n"
+        "      // session just expires), timing the activity out is not. Once the video\n"
+        "      // exists only the quick thumbnail call is left, never fail it here.",
+        replacements[2][1],
+    )
+    replace_one("        !pendingData.videoId &&\n", "")
+    replace_one(*replacements[3])
+    replace_one(*replacements[4])
+    if "this.youtubeProcessingStatus(" in source:
+        raise SystemExit("Unexpected processing helper caller")
+    provider.write_text(source)
+    print("POSTIZ_YOUTUBE_NATIVE_PROCESSING_REBASED")
+    raise SystemExit(0)
+
 for old, new in replacements:
     if source.count(old) != 1:
         raise SystemExit("Unsupported upstream YouTube finalizer: " + old.splitlines()[0])

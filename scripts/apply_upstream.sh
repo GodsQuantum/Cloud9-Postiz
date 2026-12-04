@@ -208,6 +208,13 @@ if grep -Rqs 'POSTIZ_LLM_BASE_URL' apps/backend/src libraries/nestjs-libraries/s
    grep -Rqs 'POSTIZ_IMAGE_BASE_URL' apps/backend/src libraries/nestjs-libraries/src &&
    grep -qs 'postizLlm.chat(postizLlmModel)' libraries/nestjs-libraries/src/chat/load.tools.service.ts;then
   echo POSTIZ_NATIVE_LLM_ORIGIN_DETECTED
+elif grep -Fqs 'this._openaiService.generateImage(' libraries/nestjs-libraries/src/agent/agent.graph.service.ts &&
+     grep -Fqs 'this._openaiService.generateImage(' libraries/nestjs-libraries/src/database/prisma/autopost/autopost.service.ts;then
+  python3 "$PATCH_ROOT/../scripts/rebase_omniroute_native.py" "$PWD" "$PATCH_ROOT/postiz-omniroute.patch"
+  git add apps/backend/src/api/routes/copilot.controller.ts libraries/nestjs-libraries/src/agent libraries/nestjs-libraries/src/database/prisma/autopost/autopost.service.ts libraries/nestjs-libraries/src/openai libraries/nestjs-libraries/src/chat/load.tools.service.ts
+  git diff --cached --check
+  git commit --no-gpg-sign -m "feat: retain native OpenaiService while routing text and images" -q
+  echo POSTIZ_PATCH_APPLIED postiz-omniroute.patch
 else
   tmp="$(mktemp -d)"
   mkdir -p "$tmp/mails"

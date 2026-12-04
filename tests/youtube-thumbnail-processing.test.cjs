@@ -78,7 +78,7 @@ function fixture(options = {}) {
   const Ctor = new Function('clientAndYoutube', 'BadBody', 'RefreshToken',
     'PublishedWithError', 'fetch', 'setHeartbeatDetails', 'Date', 'setTimeout', 'Disconnect', 'safeStringify',
     'return class YoutubeProvider { static YOUTUBE_UPLOAD_BATCH_MS = 60000; ' +
-    'static YOUTUBE_CHUNK_SIZE = 8; identifier = "youtube";\n' + methods + '\n}')(clientAndYoutube,
+    'static YOUTUBE_PROCESSING_WAIT_MS = 600000; static YOUTUBE_CHUNK_SIZE = 8; identifier = "youtube";\n' + methods + '\n}')(clientAndYoutube,
     BadBody, RefreshToken, PublishedWithError, fakeFetch, () => {}, FakeDate,
     (cb, ms) => { h.delays.push(ms); h.clock += ms; cb(); }, Disconnect, JSON.stringify);
   const provider = new Ctor();
@@ -254,3 +254,13 @@ test('an unknown programming error is not silently treated as a retryable networ
   await assert.rejects(h.provider.finalizePost('token', h.data, {}),
     (err) => err instanceof PublishedWithError && err.releaseId === 'video-1');
 });
+
+if (src.includes("processingSince:") || src.includes("videoId, processingSince")) {
+  test('durable processing timeout retains the uploaded ID without applying thumbnail', async () => {
+    const h = fixture({ states: ['processing'], clock: 600001, data: { processingSince: 0 } });
+    await assert.rejects(h.provider.finalizePost('token', h.data, {}),
+      err => err instanceof PublishedWithError && err.releaseId === 'video-1');
+    assert.equal(h.thumbnailCalls, 0);
+    assert.equal(h.uploadCalls, 0);
+  });
+}
