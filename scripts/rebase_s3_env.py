@@ -33,6 +33,24 @@ def replace_once(path: Path, old: str, new: str) -> None:
 
 def rebase_initial(root: Path, patch: Path) -> None:
     rebase(root, patch)
+    # Apply the original storage-provider hunks without depending on nearby
+    # upstream layout props (e.g. the Sentry environment in Postiz 2.26.2).
+    for area in ("app", "extension", "provider"):
+        layout = root / f"apps/frontend/src/app/({area})/layout.tsx"
+        replace_once(layout,
+                     "process.env.STORAGE_PROVIDER! as 'local' | 'cloudflare'",
+                     "process.env.STORAGE_PROVIDER! as 'local' | 'cloudflare' | 's3'")
+        replace_once(
+            layout,
+            "cloudflareUrl={process.env.CLOUDFLARE_BUCKET_URL || ''}",
+            '''cloudflareUrl={
+            process.env.STORAGE_PROVIDER === 's3'
+              ? process.env.S3_BUCKET_URL || ''
+              : process.env.STORAGE_PROVIDER === 'cloudflare'
+              ? process.env.CLOUDFLARE_BUCKET_URL || ''
+              : ''
+          }'''
+        )
     replace_once(
         root / "apps/frontend/src/components/media/new.uploader.tsx",
         "useCloudflare: storageProvider === 'cloudflare' ? 'true' : 'false',",

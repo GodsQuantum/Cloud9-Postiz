@@ -102,6 +102,9 @@ if [[ ! -f libraries/nestjs-libraries/src/upload/s3.storage.ts ]];then
     exclusions=(
       --exclude=.env.example
       --exclude=apps/frontend/src/components/media/new.uploader.tsx
+      '--exclude=apps/frontend/src/app/(app)/layout.tsx'
+      '--exclude=apps/frontend/src/app/(extension)/layout.tsx'
+      '--exclude=apps/frontend/src/app/(provider)/layout.tsx'
       --exclude=libraries/nestjs-libraries/src/upload/upload.factory.ts
       --exclude=libraries/react-shared-libraries/src/helpers/uppy.upload.ts
     )
