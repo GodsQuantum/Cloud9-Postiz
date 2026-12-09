@@ -51,7 +51,7 @@ jobs:
         run: |
           set -euo pipefail
           docker network create cli-auth-ci
-          docker run -d --name cli-auth-pg --network cli-auth-ci             -e POSTGRES_DB=postiz -e POSTGRES_USER=postiz             -e POSTGRES_PASSWORD=ci-only-test             --health-cmd="pg_isready -U postiz -d postiz"             --health-interval=1s --health-retries=40 postgres:16-alpine
+          docker run -d --name cli-auth-pg --network cli-auth-ci             -e POSTGRES_DB=postiz -e POSTGRES_USER=postiz             -e POSTGRES_PASSWORD=ci-only-test             --health-cmd="pg_isready -h 127.0.0.1 -U postiz -d postiz"             --health-interval=1s --health-timeout=3s --health-retries=40 postgres:16-alpine
           for n in $(seq 1 50); do
             test "$(docker inspect --format '{{.State.Health.Status}}' cli-auth-pg)" = healthy && break
             sleep 1
